@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>TSTS Fast-Link Pro</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@900&display=swap');
+        body { margin: 0; background: #000; color: #fff; font-family: 'Roboto Condensed', sans-serif; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; box-sizing: border-box; padding: 5px 10px; }
+        
+        #header { height: 15vh; display: flex; flex-direction: column; justify-content: center; align-items: center; position: relative; }
+        #ch_display { font-size: 15vw; color: #ff3b30; }
+        #speed_display { position: absolute; right: 10px; top: 10px; font-size: 5vw; color: #0f0; }
+        
+        .grid-container { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(4, 1fr); gap: 6px; flex-grow: 1; margin-bottom: 5px; }
+        button { background: #1a1a1a; color: #fff; border: 2px solid #333; font-size: 8vw; border-radius: 10px; font-weight: bold; -webkit-tap-highlight-color: transparent; display: flex; align-items: center; justify-content: center; }
+        button:active { background: #ff3b30; border-color: #ff453a; }
+
+        #gps_info { font-family: monospace; font-size: 3vw; color: #0f0; opacity: 0.6; text-align: center; padding: 2px; height: 5vh; }
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <div id="speed_display">0 km/h</div>
+        <div id="ch_display">READY</div>
+    </div>
+
+    <div class="grid-container">
+        <button onclick="send(1)">1</button><button onclick="send(2)">2</button><button onclick="send(3)">3</button>
+        <button onclick="send(4)">4</button><button onclick="send(5)">5</button><button onclick="send(6)">6</button>
+        <button onclick="send(7)">7</button><button onclick="send(8)">8</button><button onclick="send(9)">9</button>
+        <button onclick="send(10)">10</button><button onclick="send(11)">11</button><button onclick="send(12)">12</button>
+    </div>
+
+    <div id="gps_info">LAT: --- / LNG: ---</div>
+
+    <script>
+    // --- Firebase初期化 ---
+    const firebaseConfig = {
+        apiKey: "AIzaSyBtxTh3mcQvqNBGzxU88H12ybeldt4JhQY",
+        databaseURL: "https://fuji-channel-7-default-rtdb.asia-southeast1.firebasedatabase.app",
+        projectId: "fuji-channel-7"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+    const chRef = database.ref('currentCH');
+
+    // --- 判定ポイントの設定 (半径を個別指定) ---
+    const CH_POINTS = [
+        // 通常のセクター判定 (30m)
+        { id: 2, lat: 35.372546, lng: 138.927719, r: 30 },
+        { id: 3, lat: 35.373864, lng: 138.932583, r: 30 },
+        { id: 4, lat: 35.369898, lng: 138.931673, r: 30 },
+        { id: 5, lat: 35.369629, lng: 138.927501, r: 30 },
+        { id: 6, lat: 35.365315, lng: 138.923663, r: 30 },
+        { id: 7, lat: 35.367651, lng: 138.920220, r: 30 },
+        // --- ピット入口3連トラップ (5mに絞って本コース誤爆を防止) ---
+        { id: 12, lat: 35.371833, lng: 138.926935, r: 5 }, 
+        { id: 12, lat: 35.371914, lng: 138.927034, r: 5 }, 
+        { id: 12, lat: 35.372003, lng: 138.927164, r: 5 }
+    ];
+
+    let lastSentCH = -1;
+
+    // チャンネル送信関数
+    function send(ch) {
+        if (ch === lastSentCH) return; 
+        document.getElementById('ch_display').innerText = "CH " + ch;
+        if (navigator.vibrate) navigator.vibrate(50);
+        // Firebaseへ送信 (内部値は ch-1)
+        chRef.set(ch - 1); 
+        lastSentCH = ch;
+    }
+
+    // GPS監視
+    navigator.geolocation.watchPosition(pos => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const speed = pos.coords.speed ? pos.coords.speed * 3.6 : 0; 
+        
+        document.getElementById('gps_info').innerText = `LAT: ${lat.toFixed(6)} / LNG: ${lng.toFixed(6)}`;
+        document.getElementById('speed_display').innerText = `${Math.round(speed)} km/h`;
+
+        // 座標判定ロジック
+        CH_POINTS.forEach(pt => {
+            // ヒュベニの公式の簡略版 (緯度経度からメートル換算)
+            const dist = Math.sqrt(Math.pow(lat - pt.lat, 2) + Math.pow(lng - pt.lng, 2)) * 111320;
+            
+            // 各ポイントに設定された半径(r)で判定
+            if (dist < pt.r) {
+                send(pt.id);
+            }
+        });
+
+        // 速度復帰ロジック (12chにいる時に40km/h超えたら2chへ)
+        if (lastSentCH === 12 && speed > 40) {
+            send(2); 
+        }
+
+    }, (err) => {
+        console.error("GPS Error:", err);
+    }, { 
+        enableHighAccuracy: true, 
+        maximumAge: 0,
+        timeout: 5000 
+    });
+    </script>
+</body>
+</html>
